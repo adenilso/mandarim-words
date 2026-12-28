@@ -186,6 +186,35 @@
       .meta { align-items:flex-start; }
     }
   </style>
+<style>
+  .summary-button {text-transform:none!important;font-weight:650!important;letter-spacing:normal!important;}
+  .summary-content {padding-top:4px!important;color:var(--ink)!important;}
+  .summary-controls {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:15px;}
+  .summary-stats {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:16px;}
+  .summary-stat {border:1px solid var(--border);border-radius:9px;padding:10px 9px;background:var(--surface);min-width:0;}
+  .summary-stat strong {display:block;font-size:23px;line-height:1.25;font-variant-numeric:tabular-nums;color:var(--green);overflow-wrap:anywhere;}
+  .summary-stat span {font-size:11px;color:var(--subtle);line-height:1.35;}
+  .summary-note {font-size:12px;color:var(--subtle);line-height:1.45;margin:5px 0 11px!important;}
+  .summary-scroll {overflow-x:auto;max-width:100%;border:1px solid var(--border);border-radius:9px;}
+  .summary-table {border-collapse:collapse;width:100%;min-width:420px;text-align:right;font-size:13px;font-variant-numeric:tabular-nums;}
+  .summary-table th {background:#edf3ee;color:var(--ink);font-weight:700;text-align:right;line-height:1.25;}
+  .summary-table td,.summary-table th {padding:9px 9px;border-bottom:1px solid var(--border);white-space:nowrap;}
+  .summary-table tbody tr:nth-child(even) {background:#f7f9f6;}
+  .summary-table tbody tr:last-child td {border-bottom:0;}
+  .summary-table tfoot {background:#edf3ee;font-weight:700;}
+  .summary-table .s-remember {color:var(--good);}
+  .summary-table .s-partial {color:var(--amber);}
+  .summary-table .s-forgot {color:var(--red);}
+  .summary-table .s-count {font-weight:700;color:var(--green);}
+  .summary-title {margin-bottom:4px;}
+  @media(max-width:600px) {
+    .header-actions {flex-wrap:wrap;justify-content:flex-end;gap:6px;}
+    .summary-controls {grid-template-columns:1fr;gap:8px;}
+    .summary-stats {grid-template-columns:repeat(2,minmax(0,1fr));}
+    .summary-table {font-size:12px;min-width:370px;}
+    .summary-table td,.summary-table th {padding:8px 6px;}
+  }
+</style>
 </head>
 <body>
 <noscript>Ative o JavaScript para jogar.</noscript>
@@ -201,6 +230,7 @@
           </div>
         </div>
         <div class="header-actions">
+          <v-btn id="show-summary" small outlined color="primary" class="summary-button" @click="openSummary">Sumário</v-btn>
           <v-checkbox v-model="debugMode" class="debug-toggle" label="Modo debug" color="primary" hide-details></v-checkbox>
           <v-btn class="reset-button" text small @click="requestReset" :disabled="!draftCount">Nova sessão</v-btn>
         </div>
@@ -382,6 +412,76 @@
         </div>
       </v-card>
 
+      <v-dialog v-model="summaryOpen" max-width="780" scrollable>
+        <v-card v-if="summaryOpen" class="panel" aria-label="Sumário do estudo">
+          <v-card-title class="dialog-title summary-title">Sumário do estudo</v-card-title>
+          <v-card-text class="summary-content">
+            <div class="summary-controls">
+              <div>
+                <label for="summary-scope" class="filter-label">Vocabulário considerado</label>
+                <select id="summary-scope" v-model="summaryScope" class="filter-select">
+                  <option value="all">Todas as palavras</option>
+                  <option value="filtered">Filtros selecionados</option>
+                </select>
+              </div>
+              <div>
+                <label for="summary-view" class="filter-label">Agrupamento</label>
+                <select id="summary-view" v-model="summaryView" class="filter-select">
+                  <option value="distribution">Por categoria de avaliação</option>
+                  <option value="combination">Por combinação das três contagens</option>
+                </select>
+              </div>
+            </div>
+            <div class="summary-stats" aria-live="polite">
+              <div class="summary-stat"><strong>{{ formatSummary(summaryData.total) }}</strong><span>Palavras na seleção</span></div>
+              <div class="summary-stat"><strong>{{ formatSummary(summaryData.studied) }}</strong><span>Palavras estudadas</span></div>
+              <div class="summary-stat"><strong>{{ formatSummary(summaryData.unseen) }}</strong><span>Nunca estudadas</span></div>
+              <div class="summary-stat"><strong>{{ formatSummary(summaryData.attempts) }}</strong><span>Avaliações acumuladas</span></div>
+            </div>
+            <p v-if="historyMode==='memory'" class="history-note history-unsaved">Armazenamento indisponível: o sumário considera somente o histórico em memória.</p>
+            <p v-if="!summaryData.total" class="summary-note">Nenhuma palavra corresponde aos filtros selecionados.</p>
+            <template v-else-if="summaryView==='distribution'">
+              <p class="summary-note">Cada linha mostra quantas palavras receberam exatamente aquela quantidade de avaliações em cada categoria. As colunas são independentes e somam o total de palavras da seleção.</p>
+              <div class="summary-scroll" role="region" aria-label="Distribuição por quantidade de avaliações" tabindex="0">
+                <table class="summary-table" id="summary-distribution">
+                  <thead><tr><th scope="col">Vezes marcada</th><th scope="col" class="s-remember">Lembro</th><th scope="col" class="s-partial">Lembro<br>parcialmente</th><th scope="col" class="s-forgot">Não lembro</th></tr></thead>
+                  <tbody>
+                    <tr v-for="row in summaryData.distribution" :key="row.times">
+                      <th scope="row">{{ formatSummary(row.times) }}</th>
+                      <td>{{ formatSummary(row.remember) }}</td>
+                      <td>{{ formatSummary(row.partial) }}</td>
+                      <td>{{ formatSummary(row.forgot) }}</td>
+                    </tr>
+                  </tbody>
+                  <tfoot><tr><th scope="row">Total de palavras</th><td>{{ formatSummary(summaryData.total) }}</td><td>{{ formatSummary(summaryData.total) }}</td><td>{{ formatSummary(summaryData.total) }}</td></tr></tfoot>
+                </table>
+              </div>
+            </template>
+            <template v-else>
+              <p class="summary-note">Cada linha agrupa palavras com as mesmas três contagens acumuladas. Ex.: 2, 1, 0 significa duas vezes Lembro, uma vez Lembro parcialmente e nenhuma vez Não lembro.</p>
+              <div class="summary-scroll" role="region" aria-label="Grupos de palavras por contagens acumuladas" tabindex="0">
+                <table class="summary-table" id="summary-combinations">
+                  <thead><tr><th scope="col" class="s-remember">Lembro</th><th scope="col" class="s-partial">Lembro<br>parcialmente</th><th scope="col" class="s-forgot">Não lembro</th><th scope="col">Palavras</th></tr></thead>
+                  <tbody>
+                    <tr v-for="row in summaryData.combinations" :key="row.key">
+                      <td>{{ formatSummary(row.remember) }}</td>
+                      <td>{{ formatSummary(row.partial) }}</td>
+                      <td>{{ formatSummary(row.forgot) }}</td>
+                      <td class="s-count">{{ formatSummary(row.count) }}</td>
+                    </tr>
+                  </tbody>
+                  <tfoot><tr><th colspan="3" scope="row">Total de palavras</th><td>{{ formatSummary(summaryData.total) }}</td></tr></tfoot>
+                </table>
+              </div>
+            </template>
+            <p class="summary-note" style="margin-top:12px!important">Histórico acumulado neste navegador, de todas as sessões. A opção Filtros selecionados usa os níveis e as categorias escolhidos, inclusive antes de aplicar os filtros à sessão.</p>
+          </v-card-text>
+          <v-card-actions>
+            <v-spacer></v-spacer>
+            <v-btn color="primary" text @click="summaryOpen=false">Fechar</v-btn>
+          </v-card-actions>
+        </v-card>
+      </v-dialog>
       <v-dialog v-model="confirmReset" max-width="400">
         <v-card class="panel">
           <v-card-title class="dialog-title">Iniciar nova sessão?</v-card-title>
@@ -521,6 +621,30 @@ function matches(card,filter){
   if(!filter.macro)return true;
   return idsFor(card,filter.secondary).some(id=>categoryMap[id].area===filter.macro&&(!filter.category||id===filter.category));
 }
+function summarizeStudy(items,history){
+  const distribution=new Map(),combinations=new Map();
+  const rowFor=times=>{
+    if(!distribution.has(times))distribution.set(times,{times,remember:0,partial:0,forgot:0});
+    return distribution.get(times);
+  };
+  let studied=0,attempts=0;
+  for(const card of items){
+    const [forgot,partial,remember]=history[card.historyKey]||[0,0,0];
+    const total=forgot+partial+remember;
+    if(total>0)studied++;
+    attempts+=total;
+    rowFor(remember).remember++;
+    rowFor(partial).partial++;
+    rowFor(forgot).forgot++;
+    const key=[remember,partial,forgot].join(':');
+    if(!combinations.has(key))combinations.set(key,{key,remember,partial,forgot,total,count:0});
+    combinations.get(key).count++;
+  }
+  return {total:items.length,studied,unseen:items.length-studied,attempts,
+    distribution:[...distribution.values()].sort((a,b)=>a.times-b.times),
+    combinations:[...combinations.values()].sort((a,b)=>a.total-b.total||a.remember-b.remember||a.partial-b.partial||a.forgot-b.forgot)};
+}
+const summaryNumber=new Intl.NumberFormat('pt-BR');
 function rankCards(items,history){
   return items.map(card=>{
     const [forgot,partial,remember]=history[card.historyKey]||[0,0,0];
@@ -554,12 +678,16 @@ function initGame(vuetify){
       scores:{forgot:0,partial:0,remember:0},wordHistory:historyStore.initial,historyMode:historyStore.getMode(),
       rating:null,revealed:false,ratingLabels:{forgot:'Não lembro',partial:'Lembro parcialmente',remember:'Lembro'},
       fields:[{key:'hanzi',label:'Hanzi'},{key:'pinyin',label:'Pinyin'},{key:'portuguese',label:'Português'}],
-      enabledFields:['hanzi','pinyin','portuguese'],promptField:'hanzi',debugMode:false,confirmReset:false
+      enabledFields:['hanzi','pinyin','portuguese'],promptField:'hanzi',debugMode:false,confirmReset:false,summaryOpen:false,summaryScope:'all',summaryView:'distribution'
     },
     computed:{
       draftFilter(){return {macro:this.draftMacro,category:this.draftCategory,levels:[...this.draftLevels].sort(),secondary:this.draftSecondary};},
       filtersDirty(){const a=this.activeFilter,b=this.draftFilter;return a.macro!==b.macro||a.category!==b.category||a.secondary!==b.secondary||a.levels.join(',')!==b.levels.join(',');},
       draftCount(){return cards.filter(c=>matches(c,this.draftFilter)).length;},
+      summaryData(){
+        const items=this.summaryScope==='filtered'?cards.filter(c=>matches(c,this.draftFilter)):cards;
+        return summarizeStudy(items,this.wordHistory);
+      },
       macroOptions(){
         const counts={};
         for(const c of cards)if(this.draftLevels.includes(c.level)){
@@ -594,6 +722,13 @@ function initGame(vuetify){
     },
     created(){this.startSession();},
     methods:{
+      formatSummary(value){return summaryNumber.format(value);},
+      openSummary(){
+        const latest=historyStore.latest();
+        if(latest!==null)this.wordHistory=latest;
+        this.historyMode=historyStore.getMode();
+        this.summaryOpen=true;
+      },
       changeMacro(){this.draftCategory='';},
       toggleLevel(level,selected){
         if(selected&&!this.draftLevels.includes(level))this.draftLevels.push(level);
