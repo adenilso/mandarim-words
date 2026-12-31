@@ -445,6 +445,11 @@
               <div class="summary-stat"><strong>{{ formatSummary(summaryData.attempts) }}</strong><span>Avaliações acumuladas</span></div>
             </div>
             <p v-if="historyMode==='memory'" class="history-note history-unsaved">Armazenamento indisponível: o sumário considera somente o histórico em memória.</p>
+            <div class="mt-3 mb-3">
+              <div class="settings-title">Palavras aprendidas: {{ formatSummary(learnedVocabulary.length) }}</div>
+              <v-btn id="download-learned-csv" color="primary" outlined small class="mt-2" @click="downloadLearnedCSV">Baixar CSV</v-btn>
+              <p class="summary-note mt-2">Exporta todas as palavras que receberam pelo menos uma avaliação Lembro ou Lembro parcialmente, em todas as sessões e níveis HSK, independentemente dos filtros.</p>
+            </div>
             <p v-if="!summaryData.total" class="summary-note">Nenhuma palavra corresponde aos filtros selecionados.</p>
             <template v-else-if="summaryView==='distribution'">
               <p class="summary-note">Cada linha mostra quantas palavras receberam exatamente aquela quantidade de avaliações em cada categoria. As colunas são independentes e somam o total de palavras da seleção.</p>
@@ -676,6 +681,18 @@ function summarizeStudy(items,history){
     distribution:[...distribution.values()].sort((a,b)=>a.times-b.times),
     combinations:[...combinations.values()].sort((a,b)=>a.total-b.total||a.remember-b.remember||a.partial-b.partial||a.forgot-b.forgot)};
 }
+function getLearnedVocabulary(history){
+  const learned=new Map();
+  for(const card of cards){
+    const [,partial,remember]=history[card.historyKey]||[0,0,0];
+    if((partial>0||remember>0)&&!learned.has(card.word.hanzi))learned.set(card.word.hanzi,card);
+  }
+  return [...learned.values()];
+}
+function learnedCSV(items){
+  const cell=value=>'"'+String(value??'').replace(/"/g,'""')+'"';
+  return '\uFEFFhanzi,pinyin,portugues,hsk\r\n'+items.map(c=>[c.word.hanzi,c.word.pinyin,c.word.portuguese,c.level].map(cell).join(',')).join('\r\n')+(items.length?'\r\n':'');
+}
 const summaryNumber=new Intl.NumberFormat('pt-BR');
 const summaryPercent=new Intl.NumberFormat('pt-BR',{style:'percent',maximumFractionDigits:1});
 function rankCards(items,history){
@@ -717,6 +734,7 @@ function initGame(vuetify){
       draftFilter(){return {macro:this.draftMacro,category:this.draftCategory,levels:[...this.draftLevels].sort(),secondary:this.draftSecondary};},
       filtersDirty(){const a=this.activeFilter,b=this.draftFilter;return a.macro!==b.macro||a.category!==b.category||a.secondary!==b.secondary||a.levels.join(',')!==b.levels.join(',');},
       draftCount(){return cards.filter(c=>matches(c,this.draftFilter)).length;},
+      learnedVocabulary(){return getLearnedVocabulary(this.wordHistory);},
       summaryData(){
         const items=this.summaryScope==='filtered'?cards.filter(c=>matches(c,this.draftFilter)):cards;
         return summarizeStudy(items,this.wordHistory);
@@ -757,6 +775,20 @@ function initGame(vuetify){
     methods:{
       formatSummary(value){return summaryNumber.format(value);},
       formatStagePercent(count){return summaryPercent.format(this.summaryData.total?count/this.summaryData.total:0);},
+      downloadLearnedCSV(){
+        const latest=historyStore.latest();
+        if(latest!==null)this.wordHistory=latest;
+        this.historyMode=historyStore.getMode();
+        const blob=new Blob([learnedCSV(this.learnedVocabulary)],{type:'text/csv;charset=utf-8'});
+        const url=URL.createObjectURL(blob),link=document.createElement('a');
+        link.href=url;
+        link.download='palavras_aprendidas.csv';
+        document.body.appendChild(link);
+        try{link.click();}finally{
+          document.body.removeChild(link);
+          setTimeout(()=>URL.revokeObjectURL(url),1000);
+        }
+      },
       openSummary(){
         const latest=historyStore.latest();
         if(latest!==null)this.wordHistory=latest;
